@@ -9,6 +9,7 @@
 #include <winioctl.h>
 #include <tlhelp32.h>
 #include <shlwapi.h>
+#include <winreg.h>
 
 #include <vector>
 #include <string>
@@ -241,7 +242,10 @@ static bool EnableShutdownPrivilege() {
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &hToken))
         return false;
     LUID luid{};
-    if (!LookupPrivilegeValueW(nullptr, SE_SHUTDOWN_NAME, &luid)) { CloseHandle(hToken); return false; }
+    if (!LookupPrivilegeValueW(nullptr, L"SeShutdownPrivilege", &luid)) {
+        CloseHandle(hToken);
+        return false;
+    }
     TOKEN_PRIVILEGES tp{};
     tp.PrivilegeCount = 1;
     tp.Privileges[0].Luid = luid;
@@ -297,7 +301,7 @@ int wmain(int argc, wchar_t** argv) {
         L"FTKImager.exe", L"FTKImagerLite.exe", L"EnCase.exe", L"Autopsy64.exe", L"Autopsy.exe",
         L"volatility.exe", L"vol.exe", L"DumpIt.exe", L"winpmem.exe", L"MagnetRAMCapture.exe",
         L"Belkasoft.exe", L"X-WaysForensics.exe", L"WinHex.exe", L"ProcessHacker.exe",
-        L"procexp64.exe", L"procexp.exe", L"SystemInformer.exe", L"AutoRuns64.exe", L"autoruns.exe",
+        L"procexp64.exe", L"procexp.exe", L"SystemInformer.exe", L"Autoruns64.exe", L"autoruns.exe",
         L"TCPView.exe", L"Wireshark.exe", L"tshark.exe", L"dumpcap.exe", L"Fiddler.exe",
         L"mitmproxy.exe", L"HxD.exe", L"010Editor.exe", L"regshot.exe", L"RegScanner.exe"
     };
@@ -319,14 +323,14 @@ int wmain(int argc, wchar_t** argv) {
     DeleteUsnJournal(L"C");
     ClearPrefetch();
 
-    RegDeleteTreeW(HKCU, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\RunMRU");
-    RegDeleteTreeW(HKCU, L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\Shell\\MuiCache");
-    RegDeleteTreeW(HKCU, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist");
-    RegDeleteTreeW(HKLM, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\AppCompatCache");
-    RegDeleteTreeW(HKCU, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ComDlg32\\OpenSavePidlMRU");
-    RegDeleteTreeW(HKCU, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ComDlg32\\LastVisitedPidlMRU");
-    RegDeleteTreeW(HKLM, L"SYSTEM\\CurrentControlSet\\Services\\bam\\State\\UserSettings");
-    RegDeleteTreeW(HKLM, L"SYSTEM\\CurrentControlSet\\Services\\dam\\State\\UserSettings");
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\RunMRU");
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\Shell\\MuiCache");
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist");
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\AppCompatCache");
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ComDlg32\\OpenSavePidlMRU");
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ComDlg32\\LastVisitedPidlMRU");
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\bam\\State\\UserSettings");
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\dam\\State\\UserSettings");
 
     {
         wchar_t cmd[] = L"ipconfig.exe /flushdns";
