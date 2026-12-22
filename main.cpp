@@ -1,7 +1,3 @@
-﻿// Limpeza forense total - sem cipher - auto-reboot
-// Compile no GitHub Actions (windows-latest) ou MSVC local.
-// Rode como Administrador. Flag opcional: --no-reboot
-
 #define _CRT_SECURE_NO_WARNINGS
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -9,7 +5,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
-#include <wevtapi.h>
+#include <winevt.h>
 #include <winioctl.h>
 #include <tlhelp32.h>
 #include <shlwapi.h>
@@ -301,7 +297,7 @@ int wmain(int argc, wchar_t** argv) {
         L"FTKImager.exe", L"FTKImagerLite.exe", L"EnCase.exe", L"Autopsy64.exe", L"Autopsy.exe",
         L"volatility.exe", L"vol.exe", L"DumpIt.exe", L"winpmem.exe", L"MagnetRAMCapture.exe",
         L"Belkasoft.exe", L"X-WaysForensics.exe", L"WinHex.exe", L"ProcessHacker.exe",
-        L"procexp64.exe", L"procexp.exe", L"SystemInformer.exe", L"Autoruns64.exe", L"autoruns.exe",
+        L"procexp64.exe", L"procexp.exe", L"SystemInformer.exe", L"AutoRuns64.exe", L"autoruns.exe",
         L"TCPView.exe", L"Wireshark.exe", L"tshark.exe", L"dumpcap.exe", L"Fiddler.exe",
         L"mitmproxy.exe", L"HxD.exe", L"010Editor.exe", L"regshot.exe", L"RegScanner.exe"
     };
