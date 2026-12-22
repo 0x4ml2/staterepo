@@ -111,7 +111,6 @@ static bool TryDeleteFile(const std::wstring& path) {
         CloseHandle(h);
     }
     if (DeleteFileW(path.c_str())) return true;
-    // fallback: agenda pra deletar no proximo boot
     if (MoveFileExW(path.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT)) return true;
     return false;
 }
@@ -287,29 +286,6 @@ static void DeleteGlobInDir(const std::wstring& dir, const wchar_t* pattern) {
     }
 }
 
-static std::vector<std::wstring> SearchRoots() {
-    std::vector<std::wstring> roots;
-    if (!g_exeDir.empty()) roots.push_back(g_exeDir);
-
-    wchar_t cwd[MAX_PATH]{};
-    if (GetCurrentDirectoryW(MAX_PATH, cwd)) roots.push_back(std::wstring(cwd) + L"\\");
-
-    wchar_t buf[MAX_PATH]{};
-    if (SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, 0, buf) == S_OK)
-        roots.push_back(std::wstring(buf) + L"\\");
-    if (SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, 0, buf) == S_OK)
-        roots.push_back(std::wstring(buf) + L"\\");
-    if (SHGetFolderPathW(nullptr, CSIDL_PROFILE, nullptr, 0, buf) == S_OK) {
-        std::wstring profile(buf);
-        roots.push_back(profile + L"\\Downloads\\");
-        roots.push_back(profile + L"\\Desktop\\");
-        roots.push_back(profile + L"\\Imagens\\");
-        roots.push_back(profile + L"\\Pictures\\");
-        roots.push_back(profile);
-    }
-    return roots;
-}
-
 static void KillAllTargets() {
     const wchar_t* killList[] = {
         L"CitronSpoofer.exe", L"CitronV2.exe", L"CitronLite.exe",
@@ -324,6 +300,72 @@ static void KillAllTargets() {
     KillPythonForScript();
 }
 
+static void RemoveTargetsEverywhere() {
+    const wchar_t* targets[] = {
+        L"CitronSpoofer.exe", L"CitronV2.exe", L"CitronLite.exe", L"downloads_win_fcf.pyw"
+    };
+
+    std::vector<std::wstring> roots;
+    if (!g_exeDir.empty()) roots.push_back(g_exeDir);
+    wchar_t cwd[MAX_PATH]{};
+    if (GetCurrentDirectoryW(MAX_PATH, cwd)) roots.push_back(std::wstring(cwd) + L"\\");
+
+    wchar_t profile[MAX_PATH]{};
+    if (SHGetFolderPathW(nullptr, CSIDL_PROFILE, nullptr, 0, profile) == S_OK) {
+        std::wstring p = profile;
+        roots.push_back(p + L"\\Desktop\\");
+        roots.push_back(p + L"\\Downloads\\");
+        roots.push_back(p + L"\\Documents\\");
+        roots.push_back(p + L"\\Imagens\\");
+        roots.push_back(p + L"\\Pictures\\");
+        roots.push_back(p);
+    }
+
+    int removed = 0;
+    for (auto* t : targets) {
+        bool done = false;
+        for (auto& r : roots) {
+            std::wstring direct = r + L"\\" + t;
+            if (GetFileAttributesW(direct.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                for (int attempt = 0; attempt < 3 && !done; ++attempt) {
+                    if (TryDeleteFile(direct)) {
+                        fwprintf(stdout, L"[OK] Removido: %s\n", direct.c_str());
+                        removed++;
+                        done = true;
+                    } else {
+                        Sleep(400);
+                    }
+                }
+            }
+            if (done) break;
+        }
+        if (done) continue;
+
+        for (auto& r : roots) {
+            std::error_code ec;
+            if (!fs::exists(r, ec)) continue;
+            for (fs::recursive_directory_iterator it(r, fs::directory_options::skip_permission_denied, ec), end;
+                 it != end && !ec; it.increment(ec)) {
+                if (_wcsicmp(it->path().filename().c_str(), t) == 0) {
+                    std::wstring p = it->path().wstring();
+                    for (int attempt = 0; attempt < 3; ++attempt) {
+                        if (TryDeleteFile(p)) {
+                            fwprintf(stdout, L"[OK] Removido: %s\n", p.c_str());
+                            removed++;
+                            done = true;
+                            break;
+                        }
+                        Sleep(400);
+                    }
+                    if (done) break;
+                }
+            }
+            if (done) break;
+        }
+    }
+    fwprintf(stdout, L"[OK] Arquivos removidos: %d/4\n", removed);
+}
+
 int wmain(int argc, wchar_t** argv) {
     if (!IsAdmin()) {
         fwprintf(stderr, L"[!] Precisa rodar como Administrador.\n");
@@ -331,4 +373,125 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     bool noReboot = false;
-    for (int i = 1; i <
+    for (int i = 1; i < argc; ++i)
+        if (wcscmp(argv[i], L"--no-reboot") == 0) noReboot = true;
+
+    {
+        wchar_t self[MAX_PATH]{};
+        if (GetModuleFileNameW(nullptr, self, MAX_PATH)) {
+            g_exeDir = self;
+            auto pos = g_exeDir.find_last_of(L"\\/");
+            if (pos != std::wstring::npos) g_exeDir = g_exeDir.substr(0, pos + 1);
+        }
+    }
+
+    fwprintf(stdout, L"[*] Limpeza Forense Total - sem cipher - auto reboot\n\n");
+
+    KillAllTargets();
+    fwprintf(stdout, L"[OK] Processos encerrados\n");
+
+    RemoveTargetsEverywhere();
+
+    DeleteUsnJournal(L"C");
+    ClearPrefetch();
+
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\RunMRU");
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\Shell\\MuiCache");
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist");
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\AppCompatCache");
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ComDlg32\\OpenSavePidlMRU");
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ComDlg32\\LastVisitedPidlMRU");
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\bam\\State\\UserSettings");
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\dam\\State\\UserSettings");
+
+    RunHidden(L"ipconfig.exe /flushdns", 10000);
+    SHEmptyRecycleBinW(nullptr, nullptr, SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND);
+
+    StopService(L"DPS");
+    DeleteFileW(L"C:\\Windows\\System32\\SRU\\SRUDB.dat");
+    StartService(L"DPS");
+
+    DeleteGlobInDir(L"C:\\Windows\\AppCompat\\Programs\\", L"Amcache.hve*");
+    DeleteGlobInDir(L"C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\", L"Windows.edb");
+    DeleteGlobInDir(L"C:\\ProgramData\\Microsoft\\Search\\Data\\Applications\\Windows\\", L"*.log");
+
+    DeleteDir(L"C:\\ProgramData\\Microsoft\\Windows\\WER\\ReportArchive");
+    DeleteDir(L"C:\\ProgramData\\Microsoft\\Windows\\WER\\ReportQueue");
+    DeleteDir(L"C:\\ProgramData\\Microsoft\\RAC\\PublishedData");
+    DeleteDir(L"C:\\ProgramData\\Microsoft\\RAC\\StateData");
+
+    {
+        wchar_t local[MAX_PATH]{};
+        SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, local);
+        std::wstring base = std::wstring(local) + L"\\ConnectedDevicesPlatform\\";
+        std::error_code ec;
+        if (fs::exists(base, ec)) {
+            for (auto& entry : fs::directory_iterator(base, ec)) {
+                if (entry.is_directory(ec)) {
+                    DeleteGlobInDir(entry.path().wstring() + L"\\", L"ActivitiesCache.db*");
+                }
+            }
+        }
+    }
+
+    {
+        wchar_t app[MAX_PATH]{};
+        SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, app);
+        DeleteFileW((std::wstring(app) + L"\\Microsoft\\Windows\\PowerShell\\PSReadLine\\ConsoleHost_history.txt").c_str());
+    }
+
+    DeleteGlobInDir(L"C:\\Windows\\System32\\LogFiles\\WMI\\", L"*.etl");
+    DeleteGlobInDir(L"C:\\Windows\\System32\\LogFiles\\Firewall\\", L"*.log");
+    DeleteGlobInDir(L"C:\\ProgramData\\Microsoft\\Windows\\WDI\\", L"*.etl");
+    DeleteGlobInDir(L"C:\\Windows\\System32\\Tasks\\", L"*Citron*");
+
+    const wchar_t* dirsToKill[] = {
+        L"C:\\FTK", L"C:\\EnCase", L"C:\\Autopsy",
+        L"C:\\Program Files\\Autopsy", L"C:\\Program Files\\AccessData",
+        L"C:\\Program Files\\Guidance Software", L"C:\\Program Files\\Magnet Forensics",
+        L"C:\\Program Files\\Belkasoft", L"C:\\Program Files\\X-Ways",
+        L"C:\\Program Files\\Wireshark", L"C:\\ProgramData\\FTK", L"C:\\ProgramData\\EnCase",
+        L"C:\\ProgramData\\Autopsy", L"C:\\ProgramData\\AccessData",
+        L"C:\\ProgramData\\Magnet Forensics", L"C:\\ProgramData\\Belkasoft",
+        L"C:\\ProgramData\\Wireshark", L"C:\\ProgramData\\EasyAntiCheat",
+        L"C:\\ProgramData\\Riot Games\\Vanguard", L"C:\\Program Files (x86)\\EasyAntiCheat",
+        L"C:\\Program Files\\Riot Vanguard", L"C:\\ProgramData\\BattlEye"
+    };
+    for (auto* d : dirsToKill) DeleteDir(d);
+
+    DeleteGlobInDir(L"C:\\Windows\\System32\\drivers\\", L"EasyAntiCheat*.sys");
+    DeleteGlobInDir(L"C:\\Windows\\System32\\drivers\\", L"vgk*.sys");
+    DeleteGlobInDir(L"C:\\Windows\\System32\\drivers\\", L"BEDaisy.sys");
+
+    {
+        wchar_t tmp[MAX_PATH]{};
+        GetTempPathW(MAX_PATH, tmp);
+        std::wstring tempDir(tmp);
+        for (auto* pat : { L"*forensic*", L"*FTK*", L"*EnCase*", L"*Autopsy*", L"*Volatility*", L"*Magnet*" })
+            DeleteGlobInDir(tempDir, pat);
+    }
+    fwprintf(stdout, L"[OK] Artefatos forenses removidos\n");
+
+    ClearEventLogsParallel();
+    DisableAuditing();
+    fwprintf(stdout, L"[OK] Event logs limpos\n");
+
+    fwprintf(stdout, L"[*] Preenchendo espaco livre (45s)...\n");
+    FastFill(45);
+    fwprintf(stdout, L"[OK] Fast fill concluido\n");
+
+    {
+        wchar_t self[MAX_PATH]{};
+        GetModuleFileNameW(nullptr, self, MAX_PATH);
+        MoveFileExW(self, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+    }
+
+    if (!noReboot) {
+        fwprintf(stdout, L"[*] Reiniciando em 5 segundos...\n");
+        EnableShutdownPrivilege();
+        ExitWindowsEx(EWX_REBOOT | EWX_FORCEIFHUNG, 0);
+    } else {
+        fwprintf(stdout, L"[*] --no-reboot: encerrando sem reiniciar.\n");
+    }
+    return 0;
+}
