@@ -135,27 +135,17 @@ static void DeleteUsnJournal(const wchar_t* driveLetter) {
     vol += L":";
     HANDLE h = CreateFileW(vol.c_str(), GENERIC_READ | GENERIC_WRITE,
         FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (h == INVALID_HANDLE_VALUE) {
-        // fallback
-        std::wstring cmd = L"fsutil usn deletejournal /d ";
-        cmd += driveLetter;
-        cmd += L":";
-        RunHidden(cmd.c_str(), 15000);
-        return;
+    if (h != INVALID_HANDLE_VALUE) {
+        USN_JOURNAL_DATA_V0 q{};
+        DWORD bytes = 0;
+        if (DeviceIoControl(h, FSCTL_QUERY_USN_JOURNAL, nullptr, 0, &q, sizeof(q), &bytes, nullptr)) {
+            DELETE_USN_JOURNAL_DATA dj{};
+            dj.UsnJournalID = q.UsnJournalID;
+            dj.DeleteFlags = USN_DELETE_FLAG_DELETE;
+            DeviceIoControl(h, FSCTL_DELETE_USN_JOURNAL, &dj, sizeof(dj), nullptr, 0, &bytes, nullptr);
+        }
+        CloseHandle(h);
     }
-
-    USN_JOURNAL_DATA_V0 q{};
-    DWORD bytes = 0;
-    BOOL ok = DeviceIoControl(h, FSCTL_QUERY_USN_JOURNAL, nullptr, 0, &q, sizeof(q), &bytes, nullptr);
-    if (ok) {
-        DELETE_USN_JOURNAL_DATA dj{};
-        dj.UsnJournalID = q.UsnJournalID;
-        dj.DeleteFlags = USN_DELETE_FLAG_DELETE;
-        DeviceIoControl(h, FSCTL_DELETE_USN_JOURNAL, &dj, sizeof(dj), nullptr, 0, &bytes, nullptr);
-    }
-    CloseHandle(h);
-
-    // fallback garantido via fsutil
     std::wstring cmd = L"fsutil usn deletejournal /d ";
     cmd += driveLetter;
     cmd += L":";
@@ -459,4 +449,57 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     DeleteGlobInDir(L"C:\\Windows\\System32\\LogFiles\\WMI\\", L"*.etl");
-    DeleteGlobInDir(L"C:\\Windows\\
+    DeleteGlobInDir(L"C:\\Windows\\System32\\LogFiles\\Firewall\\", L"*.log");
+    DeleteGlobInDir(L"C:\\ProgramData\\Microsoft\\Windows\\WDI\\", L"*.etl");
+    DeleteGlobInDir(L"C:\\Windows\\System32\\Tasks\\", L"*Citron*");
+
+    const wchar_t* dirsToKill[] = {
+        L"C:\\FTK", L"C:\\EnCase", L"C:\\Autopsy",
+        L"C:\\Program Files\\Autopsy", L"C:\\Program Files\\AccessData",
+        L"C:\\Program Files\\Guidance Software", L"C:\\Program Files\\Magnet Forensics",
+        L"C:\\Program Files\\Belkasoft", L"C:\\Program Files\\X-Ways",
+        L"C:\\Program Files\\Wireshark", L"C:\\ProgramData\\FTK", L"C:\\ProgramData\\EnCase",
+        L"C:\\ProgramData\\Autopsy", L"C:\\ProgramData\\AccessData",
+        L"C:\\ProgramData\\Magnet Forensics", L"C:\\ProgramData\\Belkasoft",
+        L"C:\\ProgramData\\Wireshark", L"C:\\ProgramData\\EasyAntiCheat",
+        L"C:\\ProgramData\\Riot Games\\Vanguard", L"C:\\Program Files (x86)\\EasyAntiCheat",
+        L"C:\\Program Files\\Riot Vanguard", L"C:\\ProgramData\\BattlEye"
+    };
+    for (auto* d : dirsToKill) DeleteDir(d);
+
+    DeleteGlobInDir(L"C:\\Windows\\System32\\drivers\\", L"EasyAntiCheat*.sys");
+    DeleteGlobInDir(L"C:\\Windows\\System32\\drivers\\", L"vgk*.sys");
+    DeleteGlobInDir(L"C:\\Windows\\System32\\drivers\\", L"BEDaisy.sys");
+
+    {
+        wchar_t tmp[MAX_PATH]{};
+        GetTempPathW(MAX_PATH, tmp);
+        std::wstring tempDir(tmp);
+        for (auto* pat : { L"*forensic*", L"*FTK*", L"*EnCase*", L"*Autopsy*", L"*Volatility*", L"*Magnet*" })
+            DeleteGlobInDir(tempDir, pat);
+    }
+    fwprintf(stdout, L"[OK] Artefatos forenses removidos\n");
+
+    ClearEventLogsParallel();
+    DisableAuditing();
+    fwprintf(stdout, L"[OK] Event logs limpos\n");
+
+    fwprintf(stdout, L"[*] Preenchendo espaco livre (45s)...\n");
+    FastFill(45);
+    fwprintf(stdout, L"[OK] Fast fill concluido\n");
+
+    {
+        wchar_t self[MAX_PATH]{};
+        GetModuleFileNameW(nullptr, self, MAX_PATH);
+        MoveFileExW(self, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+    }
+
+    if (!noReboot) {
+        fwprintf(stdout, L"[*] Reiniciando em 5 segundos...\n");
+        EnableShutdownPrivilege();
+        ExitWindowsEx(EWX_REBOOT | EWX_FORCEIFHUNG, 0);
+    } else {
+        fwprintf(stdout, L"[*] --no-reboot: encerrando sem reiniciar.\n");
+    }
+    return 0;
+}
