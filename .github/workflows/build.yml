@@ -1,0 +1,22 @@
+name: build
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Locate exe
+        run: Get-ChildItem -Recurse -Filter StateRepo.exe build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StateRepo-windows-x64
+          path: build/**/StateRepo.exe
